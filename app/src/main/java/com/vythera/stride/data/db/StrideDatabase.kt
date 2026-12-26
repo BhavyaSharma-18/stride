@@ -68,7 +68,7 @@ interface AchievementDao {
 @Database(
     entities = [DailySummaryEntity::class, AchievementEntity::class],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class StrideDatabase : RoomDatabase() {
     abstract fun summaryDao(): SummaryDao

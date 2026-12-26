@@ -48,8 +48,30 @@ jobs:
           org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
           EOF
 
+      - name: Configure signing keystore from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.STRIDE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.STRIDE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.STRIDE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.STRIDE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/stride-ci.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "STRIDE_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STRIDE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "STRIDE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "STRIDE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "CI signing keystore configured."
+          else
+            echo "::warning::Signing secrets not set; debug APK uses ephemeral runner debug key and release APK is unsigned."
+          fi
+
       - name: Make gradlew executable
         run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
@@ -62,13 +84,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build Release APK (unsigned)
+      - name: Build Release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Upload Release APK (unsigned)
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: stride-release-apk-unsigned
+          name: stride-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Clean up temp keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/stride-ci.keystore"
