@@ -306,7 +306,14 @@ fun HourlyBarChart(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(chartHeight * barAnim.value)
-                            .clip(RoundedCornerShape(topStart = 50, topEnd = 50, bottomStart = 20, bottomEnd = 20))
+                            .clip(
+                                RoundedCornerShape(
+                                    topStartPercent = 50,
+                                    topEndPercent = 50,
+                                    bottomStartPercent = 20,
+                                    bottomEndPercent = 20
+                                )
+                            )
                             .background(barColor)
                     )
                 }
