@@ -5,6 +5,7 @@ import android.net.Uri
 import com.vythera.stride.Graph
 import com.vythera.stride.data.db.AchievementEntity
 import com.vythera.stride.data.db.DailySummaryEntity
+import com.vythera.stride.data.db.HourlyStepsEntity
 import com.vythera.stride.model.AppFont
 import com.vythera.stride.model.ColorStyle
 import com.vythera.stride.model.ThemeMode
@@ -15,9 +16,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Full-app backup as a single JSON document: settings, daily history and
- * unlocked achievements. Written/read through SAF so it survives device
- * switches and factory resets.
+ * Full-app backup as a single JSON document: settings, daily history, hourly
+ * buckets and unlocked achievements. Written/read through SAF so it survives
+ * device switches and factory resets.
  */
 object BackupManager {
 
@@ -25,11 +26,12 @@ object BackupManager {
         runCatching {
             val prefs = Graph.prefs.snapshot()
             val days = Graph.database.summaryDao().getAll()
+            val hourly = Graph.database.hourlyDao().getAll()
             val achievements = Graph.database.achievementDao().getAll()
 
             val root = JSONObject().apply {
                 put("app", "stride")
-                put("version", 1)
+                put("version", 2)
                 put("exportedAtEpochMs", System.currentTimeMillis())
                 put("prefs", JSONObject().apply {
                     put("dailyGoal", prefs.dailyGoal)
@@ -56,6 +58,17 @@ object BackupManager {
                             put("calories", d.calories)
                             put("goal", d.goal)
                             put("source", d.source)
+                        })
+                    }
+                })
+                put("hourlySteps", JSONArray().apply {
+                    hourly.forEach { h ->
+                        put(JSONObject().apply {
+                            put("epochDay", h.epochDay)
+                            put("hour", h.hour)
+                            put("sensorSteps", h.sensorSteps)
+                            put("hcSteps", h.hcSteps)
+                            put("zoneId", h.zoneId)
                         })
                     }
                 })
@@ -125,6 +138,37 @@ object BackupManager {
             dao.upsertAll(entities.filter { e ->
                 (existing[e.epochDay]?.steps ?: -1L) < e.steps
             })
+
+            // Optional in v1 backups: old files import cleanly with no invented rows
+            val hourly = root.optJSONArray("hourlySteps") ?: JSONArray()
+            if (hourly.length() > 0) {
+                val hourlyDao = Graph.database.hourlyDao()
+                val existingHourly = hourlyDao.getAll().associateBy { it.epochDay to it.hour }
+                val mergedHourly = buildList {
+                    for (i in 0 until hourly.length()) {
+                        val h = hourly.getJSONObject(i)
+                        val hour = h.getInt("hour")
+                        if (hour !in 0..23) continue
+                        val epochDay = h.getLong("epochDay")
+                        val sensorSteps = h.optLong("sensorSteps", 0L).coerceAtLeast(0L)
+                        val hcSteps = h.optLong("hcSteps", 0L).coerceAtLeast(0L)
+                        val zoneId = h.optString("zoneId", "")
+                        val cur = existingHourly[epochDay to hour]
+                        if (cur == null || sensorSteps > cur.sensorSteps || hcSteps > cur.hcSteps) {
+                            add(
+                                HourlyStepsEntity(
+                                    epochDay = epochDay,
+                                    hour = hour,
+                                    sensorSteps = maxOf(cur?.sensorSteps ?: 0L, sensorSteps),
+                                    hcSteps = maxOf(cur?.hcSteps ?: 0L, hcSteps),
+                                    zoneId = cur?.zoneId?.ifBlank { zoneId } ?: zoneId
+                                )
+                            )
+                        }
+                    }
+                }
+                if (mergedHourly.isNotEmpty()) hourlyDao.upsertAll(mergedHourly)
+            }
 
             val achievements = root.optJSONArray("achievements") ?: JSONArray()
             for (i in 0 until achievements.length()) {

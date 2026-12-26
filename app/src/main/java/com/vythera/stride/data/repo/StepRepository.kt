@@ -9,6 +9,7 @@ import com.vythera.stride.data.health.StepSensorManager
 import com.vythera.stride.data.prefs.UserPreferences
 import com.vythera.stride.domain.AchievementDef
 import com.vythera.stride.domain.Achievements
+import com.vythera.stride.domain.HourlyBuckets
 import com.vythera.stride.domain.StreakInfo
 import com.vythera.stride.domain.Streaks
 import com.vythera.stride.model.DailyStats
@@ -24,6 +25,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class StepRepository(
     private val appContext: android.content.Context,
@@ -67,6 +70,19 @@ class StepRepository(
 
     fun observeRange(from: LocalDate, to: LocalDate): Flow<List<DailySummaryEntity>> =
         db.summaryDao().observeRange(from.toEpochDay(), to.toEpochDay())
+
+    fun observeHourlyForDay(date: LocalDate): Flow<HourlyBuckets.HourSummary> =
+        combine(
+            db.hourlyDao().observeDay(date.toEpochDay()),
+            db.summaryDao().observeDay(date.toEpochDay()),
+            prefs.prefs
+        ) { hourlyRows, dailyRow, p ->
+            val dailySource = dailyRow?.let {
+                runCatching { StatSource.valueOf(it.source) }.getOrDefault(StatSource.NONE)
+            } ?: StatSource.NONE
+            val resolved = HourlyBuckets.resolveDay(hourlyRows, p.stepSource, dailySource)
+            HourlyBuckets.summarizeDay(resolved)
+        }
 
     fun observeAchievements(): Flow<List<AchievementEntity>> = db.achievementDao().observeAll()
 
@@ -149,6 +165,15 @@ class StepRepository(
                             source = if (hcWins) StatSource.HEALTH_CONNECT.name else StatSource.SENSOR.name
                         )
                     })
+                    val zoneId = ZoneId.systemDefault().id
+                    val hourlyDays = if (historyDays <= 2L) 1L else minOf(historyDays, 14L)
+                    for (back in 0L..hourlyDays) {
+                        val date = today.minusDays(back)
+                        val buckets = hc.readHourly(date, excludeOwnWrites = p.hcWrite)
+                        if (buckets.any { it > 0L }) {
+                            db.hourlyDao().replaceHcDay(date.toEpochDay(), buckets, zoneId)
+                        }
+                    }
                 }
             } else if (sensor.isAvailable) {
                 val raw = withTimeoutOrNull(3000) { sensor.rawSteps().firstOrNull() }
@@ -301,8 +326,13 @@ class StepRepository(
     /** Feeds one raw cumulative sensor reading through the daily-delta bookkeeping. */
     suspend fun onSensorRaw(raw: Long) = sensorMutex.withLock {
         val p = prefs.snapshot()
-        val today = LocalDate.now().toEpochDay()
-        var st = prefs.sensorState()
+        val nowZoned = ZonedDateTime.now()
+        val nowMs = System.currentTimeMillis()
+        val today = nowZoned.toLocalDate().toEpochDay()
+        val hour = nowZoned.hour
+        val zoneId = nowZoned.zone.id
+        val prev = prefs.sensorState()
+        var st = prev
 
         // A new day starts counting from the reading in hand. Carrying yesterday's
         // lastRaw forward would charge today for every step the counter accumulated
@@ -313,7 +343,10 @@ class StepRepository(
             st = UserPreferences.SensorState(
                 lastRaw = raw,
                 dayEpoch = today,
-                todaySteps = 0
+                todaySteps = 0,
+                lastHour = hour,
+                lastTimestampMs = nowMs,
+                lastZoneId = zoneId
             )
         }
         // TYPE_STEP_COUNTER reports cumulative steps since boot, so today's steps
@@ -327,8 +360,33 @@ class StepRepository(
             raw < st.lastRaw -> 0L            // device rebooted; counter restarted
             else -> raw - st.lastRaw
         }
-        val newState = UserPreferences.SensorState(raw, today, st.todaySteps + delta)
+        val newState = UserPreferences.SensorState(
+            lastRaw = raw,
+            dayEpoch = today,
+            todaySteps = st.todaySteps + delta,
+            lastHour = hour,
+            lastTimestampMs = nowMs,
+            lastZoneId = zoneId
+        )
         prefs.setSensorState(newState)
+
+        // Hourly bucket: only allocate when the delta clearly belongs to the
+        // current hour in the same day/timezone; otherwise leave it unallocated
+        // while the daily total still counts every step.
+        HourlyBuckets.allocateSensorDelta(
+            prevRaw = prev.lastRaw,
+            currentRaw = raw,
+            prevDayEpoch = prev.dayEpoch,
+            currentDayEpoch = today,
+            prevHour = prev.lastHour,
+            currentHour = hour,
+            prevTimestampMs = prev.lastTimestampMs,
+            currentTimestampMs = nowMs,
+            prevZoneId = prev.lastZoneId,
+            currentZoneId = zoneId
+        )?.let { alloc ->
+            db.hourlyDao().addSensorSteps(alloc.epochDay, alloc.hour, alloc.delta, zoneId)
+        }
 
         // Max-merge with whatever is already recorded (possibly from HC):
         // only write when the sensor has seen more than the current row.

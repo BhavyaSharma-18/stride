@@ -114,7 +114,15 @@ class HealthConnectManager(private val context: Context) {
     }
 
     /** Steps per hour for [date]; 24 buckets, missing hours are zero. */
-    suspend fun readHourly(date: LocalDate): List<Long> {
+    suspend fun readHourly(date: LocalDate, excludeOwnWrites: Boolean = false): List<Long> {
+        val all = aggregateHourly(date, emptySet())
+        if (!excludeOwnWrites) return all
+        val own = aggregateHourly(date, setOf(DataOrigin(context.packageName)))
+        return List(24) { hour -> (all[hour] - own[hour]).coerceAtLeast(0L) }
+    }
+
+    private suspend fun aggregateHourly(date: LocalDate, origins: Set<DataOrigin>): List<Long> {
+        val zone = ZoneId.systemDefault()
         val start = date.atStartOfDay()
         val end = if (date == LocalDate.now()) LocalDateTime.now() else date.atTime(LocalTime.MAX)
         val buckets = LongArray(24)
@@ -123,15 +131,18 @@ class HealthConnectManager(private val context: Context) {
                 androidx.health.connect.client.request.AggregateGroupByDurationRequest(
                     metrics = setOf(StepsRecord.COUNT_TOTAL),
                     timeRangeFilter = TimeRangeFilter.between(
-                        start.atZone(ZoneId.systemDefault()).toInstant(),
-                        end.atZone(ZoneId.systemDefault()).toInstant()
+                        start.atZone(zone).toInstant(),
+                        end.atZone(zone).toInstant()
                     ),
-                    timeRangeSlicer = java.time.Duration.ofHours(1)
+                    timeRangeSlicer = java.time.Duration.ofHours(1),
+                    dataOriginFilter = origins
                 )
             )
             groups.forEach { g ->
-                val hour = g.startTime.atZone(ZoneId.systemDefault()).hour
-                buckets[hour] = buckets[hour] + (g.result[StepsRecord.COUNT_TOTAL] ?: 0L)
+                val hour = g.startTime.atZone(zone).hour
+                if (hour in 0..23) {
+                    buckets[hour] = buckets[hour] + (g.result[StepsRecord.COUNT_TOTAL] ?: 0L)
+                }
             }
         }
         return buckets.toList()

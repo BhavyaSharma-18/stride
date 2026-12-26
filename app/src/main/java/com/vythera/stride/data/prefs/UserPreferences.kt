@@ -52,6 +52,9 @@ class UserPreferences(private val context: Context) {
         val sensorLastRaw = longPreferencesKey("sensor_last_raw")
         val sensorDayEpoch = longPreferencesKey("sensor_day_epoch")
         val sensorTodaySteps = longPreferencesKey("sensor_today_steps")
+        val sensorLastHour = intPreferencesKey("sensor_last_hour")
+        val sensorLastTimestampMs = longPreferencesKey("sensor_last_timestamp_ms")
+        val sensorLastZoneId = stringPreferencesKey("sensor_last_zone_id")
 
         // Notification bookkeeping
         val lastGoalNotifDay = longPreferencesKey("last_goal_notif_day")
@@ -129,14 +132,24 @@ class UserPreferences(private val context: Context) {
     suspend fun skippedVersion(): String = context.dataStore.data.first()[Keys.skippedVersion] ?: ""
     suspend fun setSkippedVersion(v: String) = context.dataStore.edit { it[Keys.skippedVersion] = v }
 
-    data class SensorState(val lastRaw: Long, val dayEpoch: Long, val todaySteps: Long)
+    data class SensorState(
+        val lastRaw: Long,
+        val dayEpoch: Long,
+        val todaySteps: Long,
+        val lastHour: Int = -1,
+        val lastTimestampMs: Long = -1L,
+        val lastZoneId: String = ""
+    )
 
     suspend fun sensorState(): SensorState {
         val p = context.dataStore.data.first()
         return SensorState(
             lastRaw = p[Keys.sensorLastRaw] ?: -1L,
             dayEpoch = p[Keys.sensorDayEpoch] ?: -1L,
-            todaySteps = p[Keys.sensorTodaySteps] ?: 0L
+            todaySteps = p[Keys.sensorTodaySteps] ?: 0L,
+            lastHour = p[Keys.sensorLastHour] ?: -1,
+            lastTimestampMs = p[Keys.sensorLastTimestampMs] ?: -1L,
+            lastZoneId = p[Keys.sensorLastZoneId] ?: ""
         )
     }
 
@@ -144,6 +157,9 @@ class UserPreferences(private val context: Context) {
         it[Keys.sensorLastRaw] = state.lastRaw
         it[Keys.sensorDayEpoch] = state.dayEpoch
         it[Keys.sensorTodaySteps] = state.todaySteps
+        it[Keys.sensorLastHour] = state.lastHour
+        it[Keys.sensorLastTimestampMs] = state.lastTimestampMs
+        it[Keys.sensorLastZoneId] = state.lastZoneId
     }
 
     suspend fun lastGoalNotifDay(): Long = context.dataStore.data.first()[Keys.lastGoalNotifDay] ?: -1L
