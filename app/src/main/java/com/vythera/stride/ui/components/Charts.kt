@@ -245,3 +245,92 @@ fun MonthHeatmap(
         }
     }
 }
+
+/**
+ * 24-bar hourly rhythm chart matching Stride's rounded pill bar aesthetic.
+ * Uses theme tokens only; supports tap selection per hour.
+ */
+@Composable
+fun HourlyBarChart(
+    hourlySteps: List<Long>,
+    peakHour: Int?,
+    selectedHour: Int?,
+    onSelectHour: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    chartHeight: androidx.compose.ui.unit.Dp = 128.dp
+) {
+    val maxSteps = (hourlySteps.maxOrNull() ?: 0L).coerceAtLeast(1L)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            for (hour in 0..23) {
+                val steps = hourlySteps.getOrNull(hour)?.coerceAtLeast(0L) ?: 0L
+                val isSelected = hour == selectedHour
+                val isPeak = hour == peakHour && steps > 0L
+                val target = if (steps <= 0L) 0.05f else (steps.toFloat() / maxSteps).coerceIn(0.08f, 1f)
+                val barAnim = remember(hour) { Animatable(0.05f) }
+                LaunchedEffect(target) {
+                    delay(hour * 14L)
+                    barAnim.animateTo(
+                        target,
+                        spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+                val barColor = when {
+                    isSelected -> MaterialTheme.colorScheme.tertiary
+                    isPeak -> MaterialTheme.colorScheme.primary
+                    steps > 0L -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                }
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) { onSelectHour(hour) },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(chartHeight * barAnim.value)
+                            .clip(RoundedCornerShape(topStart = 50, topEnd = 50, bottomStart = 20, bottomEnd = 20))
+                            .background(barColor)
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf(0, 6, 12, 18, 23).forEach { h ->
+                Text(
+                    text = formatCompactHour(h),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private fun formatCompactHour(hour: Int): String = when (hour) {
+    0 -> "12a"
+    12 -> "12p"
+    in 1..11 -> "${hour}a"
+    else -> "${hour - 12}p"
+}

@@ -251,4 +251,12 @@
     <string name="track_all_day">Count steps all day</string>
     <string name="track_all_day_sub">Keep counting while Stride is closed</string>
     <string name="start">Start</string>
+
+    <!-- Hourly Rhythm -->
+    <string name="hourly_rhythm">Hourly rhythm</string>
+    <string name="hourly_peak">Peak: %1$s</string>
+    <string name="hourly_typical">Typical hr: %1$s</string>
+    <string name="hourly_selected_detail">%1$s · %2$s steps</string>
+    <string name="hourly_empty_title">No hourly breakdown yet</string>
+    <string name="hourly_empty_body">Hourly buckets are recorded going forward and are never guessed from daily totals.</string>
 </resources>

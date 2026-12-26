@@ -198,4 +198,12 @@
     <string name="update_no_notes">Stride का नया वर्शन उपलब्ध है।</string>
     <string name="update_download">डाउनलोड</string>
     <string name="update_skip">यह वर्शन छोड़ें</string>
+
+    <!-- Hourly Rhythm -->
+    <string name="hourly_rhythm">प्रति घंटे की लय</string>
+    <string name="hourly_peak">शीर्ष: %1$s</string>
+    <string name="hourly_typical">औसत घंटा: %1$s</string>
+    <string name="hourly_selected_detail">%1$s · %2$s कदम</string>
+    <string name="hourly_empty_title">अभी प्रति घंटे का डेटा नहीं है</string>
+    <string name="hourly_empty_body">प्रति घंटे के कदम आगे से दर्ज किए जाएँगे; पुराने दैनिक कुल से अनुमान नहीं लगाया जाता।</string>
 </resources>

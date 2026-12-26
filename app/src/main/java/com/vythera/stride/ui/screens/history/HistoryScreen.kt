@@ -45,17 +45,21 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vythera.stride.Graph
 import com.vythera.stride.data.db.DailySummaryEntity
+import com.vythera.stride.domain.HourlyBuckets
 import com.vythera.stride.model.StridePrefs
 import com.vythera.stride.ui.components.DayBar
+import com.vythera.stride.ui.components.HourlyBarChart
 import com.vythera.stride.ui.components.MonthHeatmap
 import com.vythera.stride.ui.components.WeeklyBarChart
 import com.vythera.stride.ui.components.entrance
 import com.vythera.stride.util.Formatters
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -73,6 +77,9 @@ class HistoryViewModel : ViewModel() {
         Graph.prefs.prefs
     ) { summaries, prefs -> HistoryData(summaries, prefs) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HistoryData())
+
+    fun observeHourly(date: LocalDate): Flow<HourlyBuckets.HourSummary> =
+        repo.observeHourlyForDay(date)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -153,7 +160,12 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
             label = "dayDetail"
         ) { date ->
             if (date != null) {
-                DayDetailCard(date = date, bar = byDay[date], prefs = data.prefs)
+                val hourly by remember(date) { viewModel.observeHourly(date) }
+                    .collectAsStateWithLifecycle(initialValue = HourlyBuckets.summarizeDay(emptyList()))
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    DayDetailCard(date = date, bar = byDay[date], prefs = data.prefs)
+                    HourlyRhythmCard(date = date, summary = hourly)
+                }
             }
         }
 
@@ -355,3 +367,106 @@ private fun TotalStat(label: String, value: String) {
         )
     }
 }
+
+@Composable
+private fun HourlyRhythmCard(
+    date: LocalDate,
+    summary: HourlyBuckets.HourSummary,
+    modifier: Modifier = Modifier
+) {
+    var selectedHour by remember(date) { mutableStateOf<Int?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.hourly_rhythm),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val badgeHour = selectedHour ?: summary.peakHour
+                if (summary.hasData && badgeHour != null) {
+                    val badgeSteps = summary.hourlySteps.getOrNull(badgeHour) ?: 0L
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selectedHour != null) MaterialTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.hourly_selected_detail,
+                                formatHourLabel(badgeHour),
+                                Formatters.compactSteps(badgeSteps)
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selectedHour != null) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (!summary.hasData) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.hourly_empty_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.hourly_empty_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                HourlyBarChart(
+                    hourlySteps = summary.hourlySteps,
+                    peakHour = summary.peakHour,
+                    selectedHour = selectedHour,
+                    onSelectHour = { h -> selectedHour = if (selectedHour == h) null else h }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    summary.peakHour?.let { peak ->
+                        Text(
+                            text = stringResource(R.string.hourly_peak, formatHourLabel(peak)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.hourly_typical,
+                            Formatters.compactSteps(summary.typicalHourAverage)
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatHourLabel(hour: Int): String =
+    LocalTime.of(hour.coerceIn(0, 23), 0)
+        .format(DateTimeFormatter.ofPattern("h a", Locale.getDefault()))
