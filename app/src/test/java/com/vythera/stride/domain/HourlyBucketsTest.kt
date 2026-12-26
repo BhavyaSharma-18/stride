@@ -58,8 +58,8 @@ class HourlyBucketsTest {
             currentDayEpoch = 20000L,
             prevHour = 9,
             currentHour = 9,
-            prevTimestampMs = 0L,
-            currentTimestampMs = HourlyBuckets.MAX_SAME_HOUR_GAP_MS + 1L,
+            prevTimestampMs = 1_000L,
+            currentTimestampMs = 1_000L + HourlyBuckets.MAX_SAME_HOUR_GAP_MS + 1L,
             prevZoneId = "Asia/Kolkata",
             currentZoneId = "Asia/Kolkata"
         )
