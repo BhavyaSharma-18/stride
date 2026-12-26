@@ -259,4 +259,21 @@
     <string name="hourly_selected_detail">%1$s · %2$s steps</string>
     <string name="hourly_empty_title">No hourly breakdown yet</string>
     <string name="hourly_empty_body">Hourly buckets are recorded going forward and are never guessed from daily totals.</string>
+
+    <!-- Trends -->
+    <string name="tab_trends">Trends</string>
+    <string name="trend_7d">7d</string>
+    <string name="trend_30d">30d</string>
+    <string name="trend_90d">90d</string>
+    <string name="trend_period_avg">Period average</string>
+    <string name="trend_steps_per_day">%1$s steps/day</string>
+    <string name="trend_vs_prev_up">▲ +%1$d%% vs previous %2$d days</string>
+    <string name="trend_vs_prev_down">▼ %1$d%% vs previous %2$d days</string>
+    <string name="trend_vs_prev_flat">Same as previous %1$d days</string>
+    <string name="trend_no_prior">No prior period data yet</string>
+    <string name="trend_chart_title">Daily steps &amp; 7-day average</string>
+    <string name="trend_legend_ma">7-day moving average</string>
+    <string name="trend_legend_goal">Goal met</string>
+    <string name="trend_empty_title">No steps in this period</string>
+    <string name="trend_empty_body">Keep walking and your trend chart will appear here.</string>
 </resources>

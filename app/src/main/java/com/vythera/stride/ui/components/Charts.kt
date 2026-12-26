@@ -341,3 +341,119 @@ private fun formatCompactHour(hour: Int): String = when (hour) {
     in 1..11 -> "${hour}a"
     else -> "${hour - 12}p"
 }
+
+/**
+ * 7/30/90-day trend chart: rounded bars for daily steps with a smooth
+ * 7-day moving-average line overlay. Uses theme tokens only.
+ */
+@Composable
+fun TrendChart(
+    points: List<com.vythera.stride.domain.Trends.TrendPoint>,
+    modifier: Modifier = Modifier,
+    chartHeight: androidx.compose.ui.unit.Dp = 180.dp
+) {
+    if (points.isEmpty()) return
+    val maxSteps = (points.maxOfOrNull { maxOf(it.steps.toDouble(), it.movingAvg) } ?: 0.0)
+        .coerceAtLeast((points.firstOrNull()?.goal ?: 1).toDouble())
+        .coerceAtLeast(1.0)
+
+    val barGoalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val barNormalColor = MaterialTheme.colorScheme.secondaryContainer
+    val barZeroColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val maLineColor = MaterialTheme.colorScheme.tertiary
+    val goalLineColor = MaterialTheme.colorScheme.outlineVariant
+
+    val dateFormatter = remember {
+        java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight)
+        ) {
+            val count = points.size
+            val slotW = size.width / count.toFloat()
+            val gap = (slotW * 0.22f).coerceIn(1f, 6f)
+            val barW = (slotW - gap).coerceAtLeast(1.5f)
+            val corner = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+
+            // Subtle goal reference line
+            val goal = points.lastOrNull()?.goal ?: 0
+            if (goal > 0) {
+                val goalY = size.height - ((goal.toDouble() / maxSteps).toFloat().coerceIn(0f, 1f) * size.height)
+                drawLine(
+                    color = goalLineColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, goalY),
+                    end = androidx.compose.ui.geometry.Offset(size.width, goalY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                )
+            }
+
+            // Daily bars
+            points.forEachIndexed { i, pt ->
+                val x = i * slotW + gap / 2f
+                val frac = if (pt.steps <= 0L) 0.03f else (pt.steps.toDouble() / maxSteps).toFloat().coerceIn(0.04f, 1f)
+                val barH = size.height * frac
+                val top = size.height - barH
+                val color = when {
+                    pt.steps <= 0L -> barZeroColor
+                    pt.goalMet -> barGoalColor
+                    else -> barNormalColor
+                }
+                drawRoundRect(
+                    color = color,
+                    topLeft = androidx.compose.ui.geometry.Offset(x, top),
+                    size = androidx.compose.ui.geometry.Size(barW, barH),
+                    cornerRadius = corner
+                )
+            }
+
+            // 7-day moving average line overlay
+            if (points.size >= 2) {
+                val path = androidx.compose.ui.graphics.Path()
+                points.forEachIndexed { i, pt ->
+                    val cx = i * slotW + slotW / 2f
+                    val cy = size.height - ((pt.movingAvg / maxSteps).toFloat().coerceIn(0f, 1f) * size.height)
+                    if (i == 0) path.moveTo(cx, cy) else path.lineTo(cx, cy)
+                }
+                drawPath(
+                    path = path,
+                    color = maLineColor,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 2.5.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = points.first().date.format(dateFormatter),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            if (points.size > 2) {
+                Text(
+                    text = points[points.size / 2].date.format(dateFormatter),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = points.last().date.format(dateFormatter),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}

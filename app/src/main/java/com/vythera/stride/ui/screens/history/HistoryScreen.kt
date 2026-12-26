@@ -7,7 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.vythera.stride.R
@@ -46,10 +51,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vythera.stride.Graph
 import com.vythera.stride.data.db.DailySummaryEntity
 import com.vythera.stride.domain.HourlyBuckets
+import com.vythera.stride.domain.Trends
 import com.vythera.stride.model.StridePrefs
 import com.vythera.stride.ui.components.DayBar
 import com.vythera.stride.ui.components.HourlyBarChart
 import com.vythera.stride.ui.components.MonthHeatmap
+import com.vythera.stride.ui.components.TrendChart
 import com.vythera.stride.ui.components.WeeklyBarChart
 import com.vythera.stride.ui.components.entrance
 import com.vythera.stride.util.Formatters
@@ -82,10 +89,13 @@ class HistoryViewModel : ViewModel() {
         repo.observeHourlyForDay(date)
 }
 
+private enum class HistoryTab { HISTORY, TRENDS }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
     val data by viewModel.data.collectAsStateWithLifecycle()
+    var activeTab by rememberSaveable { mutableStateOf(HistoryTab.HISTORY) }
     var monthMode by rememberSaveable { mutableStateOf(false) }
     var weekOffset by rememberSaveable { mutableStateOf(0) }
     var month by remember { mutableStateOf(YearMonth.now()) }
@@ -114,65 +124,111 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel()) {
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.entrance(1)) {
-            ToggleButton(checked = !monthMode, onCheckedChange = { if (it) monthMode = false }, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.week))
+            ToggleButton(
+                checked = activeTab == HistoryTab.HISTORY,
+                onCheckedChange = { if (it) activeTab = HistoryTab.HISTORY },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.nav_history), maxLines = 1)
             }
-            ToggleButton(checked = monthMode, onCheckedChange = { if (it) monthMode = true }, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.month))
-            }
-        }
-
-        AnimatedContent(
-            targetState = monthMode,
-            transitionSpec = {
-                (fadeIn(tween(240)) + scaleIn(initialScale = 0.96f) +
-                    slideInVertically { it / 20 }) togetherWith fadeOut(tween(140))
-            },
-            modifier = Modifier.entrance(2),
-            label = "historyMode"
-        ) { isMonth ->
-            if (!isMonth) {
-                WeekSection(
-                    byDay = byDay,
-                    weekOffset = weekOffset,
-                    goal = data.prefs.dailyGoal,
-                    selected = selected,
-                    onSelect = { selected = it },
-                    onOffsetChange = { weekOffset = it }
-                )
-            } else {
-                MonthSection(
-                    byDay = byDay,
-                    month = month,
-                    selected = selected,
-                    onSelect = { selected = it },
-                    onMonthChange = { month = it }
-                )
+            ToggleButton(
+                checked = activeTab == HistoryTab.TRENDS,
+                onCheckedChange = { if (it) activeTab = HistoryTab.TRENDS },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.tab_trends), maxLines = 1)
             }
         }
 
         AnimatedContent(
-            targetState = selected,
+            targetState = activeTab,
             transitionSpec = {
-                (fadeIn(tween(220)) + slideInVertically { it / 12 }) togetherWith fadeOut(tween(120))
+                (fadeIn(tween(220)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(120))
             },
-            modifier = Modifier.entrance(3),
-            label = "dayDetail"
-        ) { date ->
-            if (date != null) {
-                val hourly by remember(date) { viewModel.observeHourly(date) }
-                    .collectAsStateWithLifecycle(initialValue = HourlyBuckets.summarizeDay(emptyList()))
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    DayDetailCard(date = date, bar = byDay[date], prefs = data.prefs)
-                    HourlyRhythmCard(date = date, summary = hourly)
+            label = "historyTab"
+        ) { tab ->
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when (tab) {
+                    HistoryTab.HISTORY -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToggleButton(
+                                checked = !monthMode,
+                                onCheckedChange = { if (it) monthMode = false },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.week), maxLines = 1)
+                            }
+                            ToggleButton(
+                                checked = monthMode,
+                                onCheckedChange = { if (it) monthMode = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.month), maxLines = 1)
+                            }
+                        }
+
+                        AnimatedContent(
+                            targetState = monthMode,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.96f) +
+                                    slideInVertically { it / 20 }) togetherWith fadeOut(tween(140))
+                            },
+                            label = "historyMode"
+                        ) { isMonth ->
+                            if (!isMonth) {
+                                WeekSection(
+                                    byDay = byDay,
+                                    weekOffset = weekOffset,
+                                    goal = data.prefs.dailyGoal,
+                                    selected = selected,
+                                    onSelect = { selected = it },
+                                    onOffsetChange = { weekOffset = it }
+                                )
+                            } else {
+                                MonthSection(
+                                    byDay = byDay,
+                                    month = month,
+                                    selected = selected,
+                                    onSelect = { selected = it },
+                                    onMonthChange = { month = it }
+                                )
+                            }
+                        }
+
+                        AnimatedContent(
+                            targetState = selected,
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + slideInVertically { it / 12 }) togetherWith fadeOut(tween(120))
+                            },
+                            label = "dayDetail"
+                        ) { date ->
+                            if (date != null) {
+                                val hourly by remember(date) { viewModel.observeHourly(date) }
+                                    .collectAsStateWithLifecycle(initialValue = HourlyBuckets.summarizeDay(emptyList()))
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    DayDetailCard(date = date, bar = byDay[date], prefs = data.prefs)
+                                    HourlyRhythmCard(date = date, summary = hourly)
+                                }
+                            }
+                        }
+
+                        TotalsCard(
+                            byDay = byDay,
+                            monthMode = monthMode,
+                            month = month,
+                            weekOffset = weekOffset
+                        )
+                    }
+
+                    HistoryTab.TRENDS -> {
+                        TrendsSection(
+                            summaries = data.summaries,
+                            defaultGoal = data.prefs.dailyGoal
+                        )
+                    }
                 }
             }
         }
-
-        TotalsCard(
-            byDay = byDay, monthMode = monthMode, month = month, weekOffset = weekOffset,
-            modifier = Modifier.entrance(4)
-        )
 
         Spacer(Modifier.height(120.dp))
     }
@@ -470,3 +526,155 @@ private fun HourlyRhythmCard(
 private fun formatHourLabel(hour: Int): String =
     LocalTime.of(hour.coerceIn(0, 23), 0)
         .format(DateTimeFormatter.ofPattern("h a", Locale.getDefault()))
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TrendsSection(
+    summaries: List<DailySummaryEntity>,
+    defaultGoal: Int
+) {
+    var windowDays by rememberSaveable { mutableStateOf(30) }
+    val trend = remember(summaries, windowDays, defaultGoal) {
+        Trends.compute(summaries, windowDays = windowDays, defaultGoal = defaultGoal)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                7 to R.string.trend_7d,
+                30 to R.string.trend_30d,
+                90 to R.string.trend_90d
+            ).forEach { (days, labelRes) ->
+                ToggleButton(
+                    checked = windowDays == days,
+                    onCheckedChange = { if (it) windowDays = days },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(labelRes), maxLines = 1)
+                }
+            }
+        }
+
+        // Period average + change vs previous period
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.trend_period_avg),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = stringResource(R.string.trend_steps_per_day, Formatters.steps(trend.averageSteps)),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                val changeText = when (val pct = trend.changePercent) {
+                    null -> stringResource(R.string.trend_no_prior)
+                    0 -> stringResource(R.string.trend_vs_prev_flat, windowDays)
+                    else -> if (pct > 0) stringResource(R.string.trend_vs_prev_up, pct, windowDays)
+                    else stringResource(R.string.trend_vs_prev_down, pct, windowDays)
+                }
+                Text(
+                    text = changeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                )
+            }
+        }
+
+        // Bar + 7-day moving average line chart
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.trend_chart_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (trend.totalSteps <= 0L) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trend_empty_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.trend_empty_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    TrendChart(points = trend.points)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LegendDot(
+                            color = MaterialTheme.colorScheme.tertiary,
+                            label = stringResource(R.string.trend_legend_ma)
+                        )
+                        LegendDot(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            label = stringResource(R.string.trend_legend_goal)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Reuses existing TotalStat layout
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TotalStat(stringResource(R.string.total), Formatters.compactSteps(trend.totalSteps))
+                TotalStat(stringResource(R.string.best_day), Formatters.compactSteps(trend.bestDaySteps))
+                TotalStat(stringResource(R.string.goals_met), "${trend.goalsMet}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: androidx.compose.ui.graphics.Color, label: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
